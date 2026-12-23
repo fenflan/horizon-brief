@@ -82,3 +82,25 @@ class TestSummarizeRender(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFxTwitter(unittest.TestCase):
+    def test_sequential_skip_and_category(self):
+        from horizon_brief.fetch import fetch_x_fxtwitter
+        calls = []
+
+        def fake_get(url):
+            calls.append(url)
+            if "baduser" in url:
+                raise OSError("500")
+            return RSS
+
+        cfg = {"enabled": True, "delay_sec": 0,
+               "users": [{"user": "OpenAI", "category": "labs"}, "baduser"]}
+        items, errors = fetch_x_fxtwitter(
+            cfg, hours=24 * 365, _get_fn=fake_get, _sleep=lambda s: None)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source"], "X @OpenAI")
+        self.assertEqual(items[0]["category"], "labs")
+        self.assertEqual(len(errors), 1)  # bad account skipped, not fatal
+        self.assertEqual(calls.count("https://fxtwitter.com/baduser/feed.xml"), 2)

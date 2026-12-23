@@ -8,6 +8,18 @@ sources:
       url: https://simonwillison.net/atom/everything/
     - name: OpenAI News
       url: https://openai.com/news/rss.xml
+  x_fxtwitter:
+    # X/Twitter via FxTwitter public RSS (no login/cookies).
+    # Sequential requests + delay: FxTwitter rate-limits bursts.
+    enabled: false
+    delay_sec: 2.5
+    limit_per_user: 10
+    users:
+      - user: OpenAI
+        category: labs
+      - user: karpathy
+        category: researchers
+      - ylecun
   hackernews:
     enabled: true
     min_points: 100

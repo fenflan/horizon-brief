@@ -30,7 +30,7 @@ python -m horizon_brief --config config.yaml run --mock
 
 ## 特性
 
-- **信源**：RSS 2.0 / Atom + Hacker News（Algolia API，分数门槛）。单个源
+- **信源**：RSS 2.0 / Atom + Hacker News（Algolia API，分数门槛）+ X/Twitter（FxTwitter 公开 RSS `fxtwitter.com/<user>/feed.xml`，免登录/cookie；顺序请求加间隔，单账号失败跳过）。单个源
   挂掉不拖垮整份简报，错误只报告不致命。
 - **去重**：规范化 URL + 标题双键。
 - **任意 OpenAI 兼容端点**：OpenAI、DeepSeek、MiniMax、Ollama、vLLM……
@@ -48,7 +48,7 @@ python -m horizon_brief --config config.yaml run --mock
 |---|---|---|---|---|
 | 形态 | 双层 CLI，JSON 相隔 | 全流水线+MCP+邮件/webhook | 托管引擎+Postgres/pgvector | 单 CLI |
 | 依赖 | 无（标准库） | 多 | Postgres、pgvector 等 | 无 |
-| 信源 | RSS/Atom、HN | RSS、HN、GitHub、Telegram、X、Reddit… | 370+ 含 X/YouTube/Reddit | 仅 RSS |
+| 信源 | RSS/Atom、HN、X（FxTwitter RSS） | RSS、HN、GitHub、Telegram、X、Reddit… | 370+ 含 X/YouTube/Reddit | 仅 RSS |
 | LLM | 任意 OpenAI 兼容 | 多家 | 任意 OpenAI 兼容 | 仅 Grok |
 | 无 key 先抓取 | 是，一等公民 | 内部阶段 | 否 | 不适用 |
 | 同批条目重摘要 | 是（双版） | 非其模型 | 否 | 否 |

@@ -1,4 +1,6 @@
-"""Fetch layer: RSS/Atom + Hacker News (Algolia). No LLM key needed.
+"""Fetch layer: RSS/Atom + Hacker News (Algolia) + X via FxTwitter RSS.
+
+No LLM key needed.
 
 Output is a plain list of item dicts (JSON-serializable) so the summarize
 layer can run later, on another machine, or twice with different models.
@@ -107,6 +109,52 @@ def fetch_hackernews(cfg, hours, now=None):
     return items, []
 
 
+def fetch_x_fxtwitter(cfg, hours, now=None, _get_fn=None, _sleep=time.sleep):
+    """X/Twitter via FxTwitter public per-user RSS (no login/cookies).
+
+    cfg: {enabled, users: ["karpathy", {user: OpenAI, category: labs}],
+          delay_sec: 2.5, limit_per_user: 10, base_url: https://fxtwitter.com}
+    Requests are strictly sequential with a delay: FxTwitter rate-limits
+    bursts (HTTP 404/500). A failed account is retried once, then skipped --
+    it never zeroes the whole source.
+    """
+    if not cfg or not cfg.get("enabled"):
+        return [], []
+    get = _get_fn or _get
+    cutoff = (now or time.time()) - hours * 3600
+    delay = float(cfg.get("delay_sec", 2.5))
+    limit = int(cfg.get("limit_per_user", 10))
+    base = (cfg.get("base_url") or "https://fxtwitter.com").rstrip("/")
+    items, errors = [], []
+    users = []
+    for u in cfg.get("users") or []:
+        if isinstance(u, str):
+            users.append((u.lstrip("@"), None))
+        elif isinstance(u, dict) and u.get("user"):
+            users.append((str(u["user"]).lstrip("@"), u.get("category")))
+    for i, (user, category) in enumerate(users):
+        if i:
+            _sleep(delay)
+        got, last_exc = None, None
+        for attempt in range(2):
+            try:
+                got = parse_feed(get(f"{base}/{user}/feed.xml"), f"X @{user}")
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0:
+                    _sleep(max(delay * 2, 4.0))
+        if got is None:
+            errors.append(f"x @{user}: {type(last_exc).__name__}")
+            continue
+        kept = [it for it in got
+                if it["published"] is None or it["published"] >= cutoff][:limit]
+        for it in kept:
+            it["category"] = category
+        items += kept
+    return items, errors
+
+
 def dedupe(items):
     seen, out = set(), []
     for item in items:
@@ -124,10 +172,11 @@ def fetch_all(cfg, now=None):
     hours = cfg.get("hours", 24)
     rss_items, rss_errors = fetch_rss(cfg["sources"].get("rss"), hours, now)
     hn_items, hn_errors = fetch_hackernews(cfg["sources"].get("hackernews"), hours, now)
-    items = dedupe(rss_items + hn_items)
+    x_items, x_errors = fetch_x_fxtwitter(cfg["sources"].get("x_fxtwitter"), hours, now)
+    items = dedupe(rss_items + hn_items + x_items)
     counts = {}
     for item in items:
         counts[item["source"]] = counts.get(item["source"], 0) + 1
     return {"fetched_at": datetime.now(timezone.utc).isoformat(),
             "hours": hours, "source_counts": counts,
-            "errors": rss_errors + hn_errors, "items": items}
+            "errors": rss_errors + hn_errors + x_errors, "items": items}

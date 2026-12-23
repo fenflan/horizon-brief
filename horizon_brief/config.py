@@ -76,7 +76,9 @@ DEFAULTS = {
     "hours": 24,
     "top_n": 20,
     "language": "en",
-    "sources": {"rss": [], "hackernews": {"enabled": False, "min_points": 50, "limit": 30}},
+    "sources": {"rss": [], "hackernews": {"enabled": False, "min_points": 50, "limit": 30},
+                "x_fxtwitter": {"enabled": False, "users": [], "delay_sec": 2.5,
+                                "limit_per_user": 10}},
     "llm": {"base_url": "https://api.openai.com/v1", "model": "gpt-4o-mini",
             "api_key_env": "OPENAI_API_KEY", "temperature": 0.3, "max_tokens": 8192},
 }

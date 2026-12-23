@@ -33,7 +33,7 @@ edition from one morning fetch).
 
 ## Features
 
-- **Sources**: RSS 2.0 / Atom feeds + Hacker News (Algolia API, points gate).
+- **Sources**: RSS 2.0 / Atom feeds + Hacker News (Algolia API, points gate) + X/Twitter via FxTwitter public per-user RSS (`fxtwitter.com/<user>/feed.xml`, no login/cookies; sequential requests with delay, per-account failure skipped).
   One dead feed never zeroes the briefing; errors are reported, not fatal.
 - **Dedupe** by normalized URL and title.
 - **Any OpenAI-compatible endpoint**: OpenAI, DeepSeek, MiniMax, Ollama,
@@ -51,7 +51,7 @@ edition from one morning fetch).
 |---|---|---|---|---|
 | Shape | 2-layer CLI, JSON between | full pipeline + MCP + email/webhook | hosted engine + Postgres/pgvector | single CLI |
 | Dependencies | none (stdlib) | many | Postgres, pgvector, … | none |
-| Sources | RSS/Atom, HN | RSS, HN, GitHub, Telegram, X, Reddit… | 370+ incl. X/YouTube/Reddit | RSS only |
+| Sources | RSS/Atom, HN, X (FxTwitter RSS) | RSS, HN, GitHub, Telegram, X, Reddit… | 370+ incl. X/YouTube/Reddit | RSS only |
 | LLM | any OpenAI-compatible | many providers | any OpenAI-compatible | Grok only |
 | Fetch without key | yes, first-class | internal stage | no | n/a |
 | Re-summarize same fetch | yes (dual editions) | not the model | no | no |
