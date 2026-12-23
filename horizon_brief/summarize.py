@@ -1,0 +1,82 @@
+"""Summarize layer: any OpenAI-compatible chat API, or an offline mock.
+
+The LLM scores each item 0-10 and writes a one-line summary, returning a
+JSON array. Parsing is defensive: fenced blocks and trailing prose are
+tolerated, and any item the model drops keeps a fallback score so the
+briefing never silently loses stories.
+"""
+import json
+import os
+import re
+import urllib.request
+
+PROMPT = """You are the editor of a daily tech/AI briefing. For each numbered item,
+score its importance for a technical reader (0-10) and write a one-sentence
+summary in {language}. Return ONLY a JSON array, one object per item:
+[{{"index": 0, "score": 8.5, "summary": "..."}}]
+
+Items:
+{items}"""
+
+
+def build_prompt(items, language="en"):
+    lines = [f"{i}. [{it['source']}] {it['title']} — {it.get('summary', '')[:300]}"
+             for i, it in enumerate(items)]
+    return PROMPT.format(language=language, items="\n".join(lines))
+
+
+def parse_llm_json(text):
+    text = re.sub(r"```(?:json)?", "", text or "")
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        data = json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def apply_scores(items, scored):
+    by_index = {s.get("index"): s for s in scored if isinstance(s, dict)}
+    out = []
+    for i, item in enumerate(items):
+        hit = by_index.get(i, {})
+        out.append({**item,
+                    "score": float(hit.get("score", 5.0)),
+                    "brief": (hit.get("summary") or item.get("summary", ""))[:400]})
+    return sorted(out, key=lambda x: -x["score"])
+
+
+def summarize_llm(items, cfg):
+    llm = cfg["llm"]
+    key = os.environ.get(llm.get("api_key_env", "OPENAI_API_KEY"), "")
+    if not key:
+        raise RuntimeError(f"missing API key: set ${llm.get('api_key_env')} (or use --mock)")
+    payload = {"model": llm["model"], "temperature": llm.get("temperature", 0.3),
+               "max_tokens": llm.get("max_tokens", 8192),
+               "messages": [{"role": "user",
+                             "content": build_prompt(items, cfg.get("language", "en"))}]}
+    req = urllib.request.Request(
+        llm["base_url"].rstrip("/") + "/chat/completions",
+        data=json.dumps(payload).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        data = json.loads(resp.read())
+    return apply_scores(items, parse_llm_json(data["choices"][0]["message"]["content"]))
+
+
+KEYWORDS = {"release": 2, "launch": 2, "open source": 2, "model": 1, "agent": 1,
+            "benchmark": 1, "security": 1, "vulnerability": 2, "paper": 1}
+
+
+def summarize_mock(items, cfg=None):
+    """Offline extractive fallback: keyword + HN-points scoring, no key."""
+    scored = []
+    for item in items:
+        text = (item["title"] + " " + item.get("summary", "")).lower()
+        score = 5.0 + sum(w for k, w in KEYWORDS.items() if k in text)
+        score += min(item.get("points", 0) / 100.0, 2.0)
+        scored.append({**item, "score": round(min(score, 10.0), 1),
+                       "brief": item.get("summary", "")[:300]})
+    return sorted(scored, key=lambda x: -x["score"])

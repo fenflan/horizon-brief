@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "horizon-brief"
+version = "0.1.0"
+description = "Decoupled fetch -> summarize daily briefing pipeline. Zero dependencies, any OpenAI-compatible API, Markdown out."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["ai-news", "digest", "briefing", "rss", "hacker-news", "llm"]
+
+[project.scripts]
+horizon-brief = "horizon_brief.cli:main"
+
+[tool.setuptools]
+packages = ["horizon_brief"]

@@ -1,0 +1,21 @@
+# horizon-brief example config — copy to config.yaml and edit
+hours: 24
+top_n: 20
+language: zh-CN
+sources:
+  rss:
+    - name: Simon Willison
+      url: https://simonwillison.net/atom/everything/
+    - name: OpenAI News
+      url: https://openai.com/news/rss.xml
+  hackernews:
+    enabled: true
+    min_points: 100
+    limit: 30
+llm:
+  # Any OpenAI-compatible endpoint: OpenAI, DeepSeek, MiniMax, Ollama, ...
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-chat
+  api_key_env: DEEPSEEK_API_KEY
+  temperature: 0.3
+  max_tokens: 8192
