@@ -37,6 +37,29 @@ class TestFetch(unittest.TestCase):
                  {"title": "Third", "url": "https://z.com/c"}]
         self.assertEqual([i["title"] for i in dedupe(items)], ["Same Story", "Third"])
 
+    def test_dedupe_keeps_distinct_cjk_titles(self):
+        # Regression: an [a-z0-9] title key turned every CJK title into "",
+        # so all but the first Chinese story were dropped as duplicates.
+        items = [{"title": "人工智能新模型发布", "url": "https://a.com/1"},
+                 {"title": "机器人走进工厂", "url": "https://b.com/2"},
+                 {"title": "人工智能新模型发布！", "url": "https://c.com/3"}]
+        self.assertEqual([i["title"] for i in dedupe(items)],
+                         ["人工智能新模型发布", "机器人走进工厂"])
+
+    def test_dedupe_url_query_semantics(self):
+        # Meaningful params distinguish posts; tracking params do not.
+        items = [{"title": "A", "url": "https://x.com/post?id=1"},
+                 {"title": "B", "url": "https://x.com/post?id=2"},
+                 {"title": "C", "url": "https://x.com/post?id=1&utm_source=hn"},
+                 {"title": "D", "url": "https://X.com/post/?fbclid=zzz&id=2#top"}]
+        self.assertEqual([i["title"] for i in dedupe(items)], ["A", "B"])
+
+    def test_dedupe_empty_keys_never_collapse(self):
+        items = [{"title": "!!!", "url": ""},
+                 {"title": "???", "url": ""},
+                 {"title": "", "url": "https://a.com/1"}]
+        self.assertEqual(len(dedupe(items)), 3)
+
 
 class TestConfig(unittest.TestCase):
     def test_yaml_subset(self):

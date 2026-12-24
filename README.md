@@ -35,7 +35,9 @@ edition from one morning fetch).
 
 - **Sources**: RSS 2.0 / Atom feeds + Hacker News (Algolia API, points gate) + X/Twitter via FxTwitter public per-user RSS (`fxtwitter.com/<user>/feed.xml`, no login/cookies; sequential requests with delay, per-account failure skipped).
   One dead feed never zeroes the briefing; errors are reported, not fatal.
-- **Dedupe** by normalized URL and title.
+- **Dedupe** by normalized URL and title (Unicode-aware, so CJK titles
+  don't collapse into one another; tracking params like `utm_*`/`fbclid`
+  are stripped but meaningful ones like `?id=` are kept).
 - **Any OpenAI-compatible endpoint**: OpenAI, DeepSeek, MiniMax, Ollama,
   vLLM… set `base_url` + `model` + `api_key_env` in YAML, or override with
   `HORIZON_BRIEF_BASE_URL` / `HORIZON_BRIEF_MODEL` env vars.

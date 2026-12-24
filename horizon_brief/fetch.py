@@ -155,15 +155,49 @@ def fetch_x_fxtwitter(cfg, hours, now=None, _get_fn=None, _sleep=time.sleep):
     return items, errors
 
 
+# Query params that identify the click, not the article. Everything else
+# (e.g. ?id=123) is kept: it may be the only thing distinguishing two posts.
+_TRACKING_PARAMS = {"utm", "fbclid", "gclid", "dclid", "msclkid", "mc_cid",
+                    "mc_eid", "igshid", "spm", "ref_src"}
+
+
+def _url_key(url):
+    url = (url or "").strip()
+    if not url:
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url.lower()
+    if not parts.netloc:  # not an absolute URL; compare as-is
+        return url.rstrip("/").lower()
+    query = urllib.parse.urlencode(sorted(
+        (k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_PARAMS))
+    return urllib.parse.urlunsplit((
+        parts.scheme.lower(), parts.netloc.lower(),
+        parts.path.rstrip("/") or "/", query, ""))
+
+
+def _title_key(title):
+    # Unicode-aware: keep letters/digits from any script. An [a-z0-9] filter
+    # reduces every CJK title to "", making distinct stories dedupe each other.
+    return "".join(ch for ch in (title or "").casefold() if ch.isalnum())
+
+
 def dedupe(items):
-    seen, out = set(), []
+    seen_urls, seen_titles, out = set(), set(), []
     for item in items:
-        key = re.sub(r"[?#].*$", "", item["url"]).rstrip("/").lower()
-        title_key = re.sub(r"[^a-z0-9]+", "", item["title"].lower())
-        if key in seen or title_key in seen:
+        url_key = _url_key(item.get("url"))
+        title_key = _title_key(item.get("title"))
+        # Empty keys (missing URL, punctuation-only title) never dedupe.
+        if (url_key and url_key in seen_urls) or \
+                (title_key and title_key in seen_titles):
             continue
-        seen.add(key)
-        seen.add(title_key)
+        if url_key:
+            seen_urls.add(url_key)
+        if title_key:
+            seen_titles.add(title_key)
         out.append(item)
     return out
 
