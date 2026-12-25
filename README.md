@@ -35,6 +35,8 @@ edition from one morning fetch).
 
 - **Sources**: RSS 2.0 / Atom feeds + Hacker News (Algolia API, points gate) + X/Twitter via FxTwitter public per-user RSS (`fxtwitter.com/<user>/feed.xml`, no login/cookies; sequential requests with delay, per-account failure skipped).
   One dead feed never zeroes the briefing; errors are reported, not fatal.
+  Transient failures (429/5xx/network) retry with backoff (`retries: 2`,
+  `Retry-After` honored, capped); a 4xx fails fast.
 - **Dedupe** by normalized URL and title (Unicode-aware, so CJK titles
   don't collapse into one another; tracking params like `utm_*`/`fbclid`
   are stripped but meaningful ones like `?id=` are kept).
@@ -42,7 +44,9 @@ edition from one morning fetch).
   vLLM… set `base_url` + `model` + `api_key_env` in YAML, or override with
   `HORIZON_BRIEF_BASE_URL` / `HORIZON_BRIEF_MODEL` env vars.
 - **Defensive LLM parsing**: fenced JSON and trailing prose tolerated; items
-  the model drops keep a fallback score instead of vanishing.
+  the model drops keep a fallback score instead of vanishing, and malformed
+  scores (`"high"`, `null`, out-of-range) fall back or clamp instead of
+  crashing the run.
 - **Offline mock mode** for CI, demos, and key-less dry runs.
 - **Config**: YAML (built-in subset parser; PyYAML used if present) or JSON.
   See [`config.example.yaml`](config.example.yaml).

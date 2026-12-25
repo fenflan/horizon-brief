@@ -31,14 +31,15 @@ python -m horizon_brief --config config.yaml run --mock
 ## 特性
 
 - **信源**：RSS 2.0 / Atom + Hacker News（Algolia API，分数门槛）+ X/Twitter（FxTwitter 公开 RSS `fxtwitter.com/<user>/feed.xml`，免登录/cookie；顺序请求加间隔，单账号失败跳过）。单个源
-  挂掉不拖垮整份简报，错误只报告不致命。
+  挂掉不拖垮整份简报，错误只报告不致命。瞬时失败（429/5xx/网络）带退避
+  重试（`retries: 2`，尊重 `Retry-After` 且封顶），4xx 直接失败不重试。
 - **去重**：规范化 URL + 标题双键（标题键 Unicode 感知，中文标题不会互相判重；
   `utm_*`/`fbclid` 等追踪参数剥掉，`?id=` 这类有意义参数保留）。
 - **任意 OpenAI 兼容端点**：OpenAI、DeepSeek、MiniMax、Ollama、vLLM……
   YAML 里写 `base_url`/`model`/`api_key_env`，或用
   `HORIZON_BRIEF_BASE_URL`/`HORIZON_BRIEF_MODEL` 环境变量覆盖。
 - **LLM 输出防御解析**：容忍代码围栏和尾随废话；模型漏掉的条目保留兜底分，
-  不会悄悄消失。
+  不会悄悄消失；畸形分数（`"high"`、`null`、超范围）兜底或钳制，不崩整轮。
 - **离线 mock 模式**：CI、演示、无 key 干跑。
 - **配置**：YAML（内置子集解析器，装了 PyYAML 自动用它）或 JSON，
   见 [`config.example.yaml`](config.example.yaml)。

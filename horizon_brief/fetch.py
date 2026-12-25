@@ -8,6 +8,7 @@ layer can run later, on another machine, or twice with different models.
 import json
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -22,6 +23,45 @@ def _get(url, timeout=30):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+def _is_transient(exc):
+    """Worth retrying: rate limit / server error / network-level failure.
+
+    A 4xx (dead feed URL, gone account) will not heal in seconds, so it
+    fails fast instead of burning the retry budget on every run.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or exc.code >= 500
+    return isinstance(exc, (urllib.error.URLError, TimeoutError,
+                            ConnectionError, OSError))
+
+
+def _retry_after(exc):
+    headers = getattr(exc, "headers", None) or getattr(exc, "hdrs", None)
+    try:
+        return min(max(float(headers.get("Retry-After")), 0.0), 30.0)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _get_with_retry(url, retries=2, backoff=1.0, _get_fn=None,
+                    _sleep=time.sleep):
+    """GET with exponential backoff on transient failures only.
+
+    ``retries`` is the number of *extra* attempts (clamped 0-5). Parse
+    errors happen after this returns and are never retried: re-fetching
+    the same malformed XML cannot fix it.
+    """
+    get = _get_fn or _get
+    retries = max(0, min(int(retries), 5))
+    for attempt in range(retries + 1):
+        try:
+            return get(url)
+        except Exception as exc:
+            if attempt >= retries or not _is_transient(exc):
+                raise
+            _sleep(_retry_after(exc) or backoff * 2 ** attempt)
 
 
 def _clean(text):
@@ -70,14 +110,17 @@ def parse_feed(xml_bytes, source_name):
     return [i for i in items if i["title"] and i["url"]]
 
 
-def fetch_rss(feeds, hours, now=None):
+def fetch_rss(feeds, hours, now=None, retries=2, _get_fn=None,
+              _sleep=time.sleep):
     cutoff = (now or time.time()) - hours * 3600
     items, errors = [], []
     for feed in feeds or []:
         if isinstance(feed, str):
             feed = {"name": feed, "url": feed}
         try:
-            got = parse_feed(_get(feed["url"]), feed.get("name") or feed["url"])
+            raw = _get_with_retry(feed["url"], retries=retries,
+                                  _get_fn=_get_fn, _sleep=_sleep)
+            got = parse_feed(raw, feed.get("name") or feed["url"])
         except Exception as exc:  # one bad feed must not zero the briefing
             errors.append(f"{feed.get('name')}: {type(exc).__name__}")
             continue
@@ -85,7 +128,8 @@ def fetch_rss(feeds, hours, now=None):
     return items, errors
 
 
-def fetch_hackernews(cfg, hours, now=None):
+def fetch_hackernews(cfg, hours, now=None, retries=2, _get_fn=None,
+                     _sleep=time.sleep):
     if not cfg or not cfg.get("enabled"):
         return [], []
     cutoff = int((now or time.time()) - hours * 3600)
@@ -95,7 +139,9 @@ def fetch_hackernews(cfg, hours, now=None):
         "hitsPerPage": cfg.get("limit", 30)})
     url = "https://hn.algolia.com/api/v1/search_by_date?" + query
     try:
-        data = json.loads(_get(url))
+        data = json.loads(_get_with_retry(
+            url, retries=cfg.get("retries", retries),
+            _get_fn=_get_fn, _sleep=_sleep))
     except Exception as exc:
         return [], [f"hackernews: {type(exc).__name__}"]
     items = [{
@@ -204,8 +250,14 @@ def dedupe(items):
 
 def fetch_all(cfg, now=None):
     hours = cfg.get("hours", 24)
-    rss_items, rss_errors = fetch_rss(cfg["sources"].get("rss"), hours, now)
-    hn_items, hn_errors = fetch_hackernews(cfg["sources"].get("hackernews"), hours, now)
+    try:
+        retries = int(cfg.get("retries", 2))
+    except (TypeError, ValueError):
+        retries = 2
+    rss_items, rss_errors = fetch_rss(
+        cfg["sources"].get("rss"), hours, now, retries=retries)
+    hn_items, hn_errors = fetch_hackernews(
+        cfg["sources"].get("hackernews"), hours, now, retries=retries)
     x_items, x_errors = fetch_x_fxtwitter(cfg["sources"].get("x_fxtwitter"), hours, now)
     items = dedupe(rss_items + hn_items + x_items)
     counts = {}

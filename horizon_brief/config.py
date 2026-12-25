@@ -74,6 +74,7 @@ def parse_yaml_subset(text):
 
 DEFAULTS = {
     "hours": 24,
+    "retries": 2,  # extra attempts on transient fetch failures (429/5xx/network)
     "top_n": 20,
     "language": "en",
     "sources": {"rss": [], "hackernews": {"enabled": False, "min_points": 50, "limit": 30},

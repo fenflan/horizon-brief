@@ -103,8 +103,118 @@ class TestSummarizeRender(unittest.TestCase):
         self.assertIn("https://e.com/1", md)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestFetchRetry(unittest.TestCase):
+    def _http_error(self, code, headers=None):
+        import urllib.error
+        return urllib.error.HTTPError(
+            "https://f.example/feed", code, "err", headers or {}, None)
+
+    def test_rss_recovers_from_transient_503(self):
+        from horizon_brief.fetch import fetch_rss
+        calls, sleeps = [], []
+
+        def flaky(url):
+            calls.append(url)
+            if len(calls) < 3:
+                raise self._http_error(503)
+            return RSS
+
+        items, errors = fetch_rss(
+            [{"name": "F", "url": "https://f.example/feed"}], hours=24 * 365,
+            _get_fn=flaky, _sleep=sleeps.append)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(errors, [])
+        self.assertEqual(sleeps, [1.0, 2.0])  # exponential backoff
+
+    def test_rss_4xx_fails_fast(self):
+        from horizon_brief.fetch import fetch_rss
+        calls = []
+
+        def gone(url):
+            calls.append(url)
+            raise self._http_error(404)
+
+        items, errors = fetch_rss(
+            [{"name": "F", "url": "https://f.example/feed"}], hours=24,
+            _get_fn=gone, _sleep=lambda s: None)
+        self.assertEqual((items, len(errors), len(calls)), ([], 1, 1))
+
+    def test_rss_gives_up_after_retry_budget(self):
+        from horizon_brief.fetch import fetch_rss
+        calls = []
+
+        def down(url):
+            calls.append(url)
+            raise self._http_error(500)
+
+        items, errors = fetch_rss(
+            [{"name": "F", "url": "https://f.example/feed"}], hours=24,
+            retries=1, _get_fn=down, _sleep=lambda s: None)
+        self.assertEqual((items, len(errors), len(calls)), ([], 1, 2))
+
+    def test_retry_after_header_honored_and_capped(self):
+        from horizon_brief.fetch import fetch_rss
+        sleeps = []
+        state = {"n": 0}
+
+        def limited(url):
+            state["n"] += 1
+            if state["n"] == 1:
+                raise self._http_error(429, {"Retry-After": "120"})
+            return RSS
+
+        items, _ = fetch_rss(
+            [{"name": "F", "url": "https://f.example/feed"}], hours=24 * 365,
+            _get_fn=limited, _sleep=sleeps.append)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(sleeps, [30.0])  # capped, not 120
+
+    def test_hackernews_retries_transient(self):
+        import json as _json
+        from horizon_brief.fetch import fetch_hackernews
+        calls = []
+
+        def flaky(url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise ConnectionError("reset")
+            return _json.dumps({"hits": [
+                {"title": "HN story", "url": "https://e.com/1",
+                 "points": 200, "num_comments": 3,
+                 "created_at_i": 1, "objectID": "1"}]}).encode()
+
+        items, errors = fetch_hackernews(
+            {"enabled": True}, hours=24, _get_fn=flaky,
+            _sleep=lambda s: None)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(errors, [])
+
+
+class TestApplyScoresDefensive(unittest.TestCase):
+    ITEMS = [{"title": "A", "url": "u1", "source": "S", "summary": "sa"}]
+
+    def test_bad_scores_fall_back_not_crash(self):
+        # Regression: float("high") / float(None) killed the whole run.
+        for bad in ("high", None, float("nan"), float("inf"), [9]):
+            scored = apply_scores(self.ITEMS,
+                                  [{"index": 0, "score": bad, "summary": "x"}])
+            self.assertEqual(scored[0]["score"], 5.0, bad)
+
+    def test_string_score_and_index_and_clamp(self):
+        scored = apply_scores(self.ITEMS,
+                              [{"index": "0", "score": "8.5", "summary": "x"}])
+        self.assertEqual(scored[0]["score"], 8.5)
+        scored = apply_scores(self.ITEMS,
+                              [{"index": 0, "score": 99, "summary": "x"}])
+        self.assertEqual(scored[0]["score"], 10.0)
+        scored = apply_scores(self.ITEMS,
+                              [{"index": 0, "score": -3, "summary": "x"}])
+        self.assertEqual(scored[0]["score"], 0.0)
+
+    def test_non_string_summary_falls_back(self):
+        scored = apply_scores(self.ITEMS,
+                              [{"index": 0, "score": 9, "summary": 42}])
+        self.assertEqual(scored[0]["brief"], "sa")
 
 
 class TestFxTwitter(unittest.TestCase):
@@ -127,3 +237,7 @@ class TestFxTwitter(unittest.TestCase):
         self.assertEqual(items[0]["category"], "labs")
         self.assertEqual(len(errors), 1)  # bad account skipped, not fatal
         self.assertEqual(calls.count("https://fxtwitter.com/baduser/feed.xml"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

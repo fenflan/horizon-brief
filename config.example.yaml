@@ -1,5 +1,6 @@
 # horizon-brief example config — copy to config.yaml and edit
 hours: 24
+retries: 2  # extra attempts on transient fetch failures (429/5xx/network); 4xx fails fast
 top_n: 20
 language: zh-CN
 sources:

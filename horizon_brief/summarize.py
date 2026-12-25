@@ -6,6 +6,7 @@ tolerated, and any item the model drops keeps a fallback score so the
 briefing never silently loses stories.
 """
 import json
+import math
 import os
 import re
 import urllib.request
@@ -37,14 +38,46 @@ def parse_llm_json(text):
     return data if isinstance(data, list) else []
 
 
+def _coerce_index(value):
+    # Models sometimes quote the index ("0"); bool is an int subclass but
+    # True/False is never a real index.
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    return None
+
+
+def _coerce_score(value, fallback=5.0):
+    # "8.5" is usable; "high", None, NaN/inf must not crash the run or
+    # poison the sort. Scores are defined on 0-10, so clamp outliers.
+    try:
+        score = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(score):
+        return fallback
+    return max(0.0, min(10.0, score))
+
+
 def apply_scores(items, scored):
-    by_index = {s.get("index"): s for s in scored if isinstance(s, dict)}
+    by_index = {}
+    for s in scored:
+        if isinstance(s, dict):
+            index = _coerce_index(s.get("index"))
+            if index is not None:
+                by_index[index] = s
     out = []
     for i, item in enumerate(items):
         hit = by_index.get(i, {})
+        brief = hit.get("summary")
+        if not isinstance(brief, str) or not brief:
+            brief = item.get("summary", "")
         out.append({**item,
-                    "score": float(hit.get("score", 5.0)),
-                    "brief": (hit.get("summary") or item.get("summary", ""))[:400]})
+                    "score": _coerce_score(hit.get("score", 5.0)),
+                    "brief": brief[:400]})
     return sorted(out, key=lambda x: -x["score"])
 
 
