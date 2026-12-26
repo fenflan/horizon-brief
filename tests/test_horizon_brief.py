@@ -103,6 +103,33 @@ class TestSummarizeRender(unittest.TestCase):
         self.assertIn("https://e.com/1", md)
 
 
+class TestRenderEscaping(unittest.TestCase):
+    def test_untrusted_feed_text_cannot_inject_markdown(self):
+        # Regression: titles/summaries were interpolated raw, so a feed
+        # title could inject an arbitrary link and a newline in a
+        # summary could forge a heading in the briefing.
+        items = [{"title": "Big [Update] ](https://evil.example) x",
+                  "url": "https://e.com/a b_(1)",
+                  "source": "RSS\n## Injected", "score": 9.0,
+                  "brief": "line1\n## Fake heading [click](https://evil.example)"}]
+        md = render_markdown(items, {"source_counts": {"RSS\n## Injected": 1},
+                                     "errors": ["feed\n## Also fake"]})
+        import re
+        # Only an *unescaped* ](url) would render as an injected link.
+        self.assertIsNone(re.search(r"(?<!\\)\]\(https://evil\.example\)", md))
+        self.assertNotIn("\n## Injected", md)
+        self.assertNotIn("\n## Fake heading", md)
+        self.assertNotIn("\n## Also fake", md)
+        # The real link survives, with destination-breaking chars encoded.
+        self.assertIn("](https://e.com/a%20b_%281%29)", md)
+
+    def test_ordinary_title_and_url_unchanged(self):
+        items = [{"title": "Plain title", "url": "https://e.com/post?id=1&x=2",
+                  "source": "HN", "score": 8.0, "brief": "A summary."}]
+        md = render_markdown(items)
+        self.assertIn("### [Plain title](https://e.com/post?id=1&x=2)", md)
+
+
 class TestFetchRetry(unittest.TestCase):
     def _http_error(self, code, headers=None):
         import urllib.error
