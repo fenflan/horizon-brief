@@ -72,14 +72,23 @@ def _parse_date(text):
     if not text:
         return None
     text = text.strip()
+    parsed = None
     try:
-        return parsedate_to_datetime(text).timestamp()
+        parsed = parsedate_to_datetime(text)
     except (TypeError, ValueError):
         pass
-    try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    if parsed is None:
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        # No zone in the feed (Atom without offset, RSS "-0000" = zone
+        # unknown). Assume UTC: .timestamp() on a naive datetime reads
+        # it in the host's local zone, shifting `published` by the UTC
+        # offset and corrupting the hours-window cutoff.
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
 
 
 def parse_feed(xml_bytes, source_name):

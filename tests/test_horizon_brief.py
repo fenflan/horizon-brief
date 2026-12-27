@@ -30,6 +30,25 @@ class TestFetch(unittest.TestCase):
         atom = parse_feed(ATOM, "Example")
         self.assertEqual(atom[0]["url"], "https://example.com/b")
 
+    def test_naive_feed_dates_are_utc_not_local(self):
+        # Feeds that omit the zone (Atom without offset, RSS "-0000")
+        # must not be read in the host's local timezone: on a UTC+8
+        # machine that shifts `published` 8h and the hours-window
+        # cutoff keeps/drops the wrong stories.
+        from datetime import datetime, timezone
+        expected = datetime(2026, 12, 27, 10, 0,
+                            tzinfo=timezone.utc).timestamp()
+        rss = (b'<rss version="2.0"><channel><item><title>T</title>'
+               b'<link>https://example.com/a</link>'
+               b'<pubDate>Sun, 27 Dec 2026 10:00:00 -0000</pubDate>'
+               b'</item></channel></rss>')
+        atom = (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry>'
+                b'<title>T</title><link href="https://example.com/b"/>'
+                b'<published>2026-12-27T10:00:00</published>'
+                b'</entry></feed>')
+        self.assertEqual(parse_feed(rss, "S")[0]["published"], expected)
+        self.assertEqual(parse_feed(atom, "S")[0]["published"], expected)
+
     def test_dedupe_by_url_and_title(self):
         items = [{"title": "Same Story", "url": "https://x.com/a?utm=1"},
                  {"title": "same story!", "url": "https://y.com/b"},
