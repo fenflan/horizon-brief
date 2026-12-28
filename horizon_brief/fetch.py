@@ -126,6 +126,12 @@ def fetch_rss(feeds, hours, now=None, retries=2, _get_fn=None,
     for feed in feeds or []:
         if isinstance(feed, str):
             feed = {"name": feed, "url": feed}
+        if not isinstance(feed, dict) or not feed.get("url"):
+            # Malformed config entry (e.g. YAML `rss: [123]`): record and
+            # skip. The except handler below calls feed.get(), so letting
+            # this reach it would crash the whole briefing.
+            errors.append(f"{feed!r}: invalid feed entry")
+            continue
         try:
             raw = _get_with_retry(feed["url"], retries=retries,
                                   _get_fn=_get_fn, _sleep=_sleep)
@@ -153,6 +159,12 @@ def fetch_hackernews(cfg, hours, now=None, retries=2, _get_fn=None,
             _get_fn=_get_fn, _sleep=_sleep))
     except Exception as exc:
         return [], [f"hackernews: {type(exc).__name__}"]
+    # Shape-check outside the JSON parse: Algolia returning a list, a
+    # non-list "hits", or non-dict hits must degrade to an error record,
+    # not crash the whole briefing (one bad source never zeroes it).
+    hits = data.get("hits") if isinstance(data, dict) else None
+    if not isinstance(hits, list):
+        return [], ["hackernews: unexpected response shape"]
     items = [{
         "title": h.get("title") or "",
         "url": h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}",
@@ -160,7 +172,7 @@ def fetch_hackernews(cfg, hours, now=None, retries=2, _get_fn=None,
         "source": "Hacker News",
         "published": h.get("created_at_i"),
         "points": h.get("points", 0),
-    } for h in data.get("hits", []) if h.get("title")]
+    } for h in hits if isinstance(h, dict) and h.get("title")]
     return items, []
 
 

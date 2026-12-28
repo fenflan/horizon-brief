@@ -235,6 +235,34 @@ class TestFetchRetry(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(errors, [])
 
+    def test_malformed_source_shapes_do_not_zero_briefing(self):
+        # Regression: shape checks sat outside the try blocks, so a
+        # non-dict feed entry or unexpected Algolia payload raised
+        # AttributeError and killed every other source too.
+        import json as _json
+        from horizon_brief.fetch import fetch_hackernews, fetch_rss
+        items, errors = fetch_rss(
+            [123, {"name": "F", "url": "https://f.example/feed"}],
+            hours=24 * 365, _get_fn=lambda url: RSS,
+            _sleep=lambda s: None)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(errors), 1)
+        for payload in (b"[1, 2]",
+                        _json.dumps({"hits": "nope"}).encode()):
+            items, errors = fetch_hackernews(
+                {"enabled": True}, hours=24,
+                _get_fn=lambda url, p=payload: p, _sleep=lambda s: None)
+            self.assertEqual(items, [])
+            self.assertEqual(len(errors), 1)
+        mixed = _json.dumps({"hits": [123, {
+            "title": "HN story", "objectID": "1",
+            "created_at_i": 1}]}).encode()
+        items, errors = fetch_hackernews(
+            {"enabled": True}, hours=24,
+            _get_fn=lambda url: mixed, _sleep=lambda s: None)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(errors, [])
+
 
 class TestApplyScoresDefensive(unittest.TestCase):
     ITEMS = [{"title": "A", "url": "u1", "source": "S", "summary": "sa"}]
