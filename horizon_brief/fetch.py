@@ -119,11 +119,33 @@ def parse_feed(xml_bytes, source_name):
     return [i for i in items if i["title"] and i["url"]]
 
 
+def _as_entries(value):
+    """Normalize a config list field to a list of entries, or None.
+
+    A single feed/user written as a scalar or one mapping
+    (``rss: https://…``, ``users: karpathy``) is natural shorthand for
+    a one-entry list; iterating it directly would fetch one request
+    per character (or per mapping key). Any other non-list container
+    (e.g. ``rss: 123``) is invalid: return None so the caller records
+    an error instead of crashing the whole briefing.
+    """
+    if value is None:
+        return []
+    if isinstance(value, (str, dict)):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return None
+
+
 def fetch_rss(feeds, hours, now=None, retries=2, _get_fn=None,
               _sleep=time.sleep):
+    entries = _as_entries(feeds)
+    if entries is None:
+        return [], [f"{feeds!r}: invalid feed list"]
     cutoff = (now or time.time()) - hours * 3600
     items, errors = [], []
-    for feed in feeds or []:
+    for feed in entries:
         if isinstance(feed, str):
             feed = {"name": feed, "url": feed}
         if not isinstance(feed, dict) or not feed.get("url"):
@@ -192,9 +214,12 @@ def fetch_x_fxtwitter(cfg, hours, now=None, _get_fn=None, _sleep=time.sleep):
     delay = float(cfg.get("delay_sec", 2.5))
     limit = int(cfg.get("limit_per_user", 10))
     base = (cfg.get("base_url") or "https://fxtwitter.com").rstrip("/")
+    raw_users = _as_entries(cfg.get("users"))
+    if raw_users is None:
+        return [], [f"{cfg.get('users')!r}: invalid user list"]
     items, errors = [], []
     users = []
-    for u in cfg.get("users") or []:
+    for u in raw_users:
         if isinstance(u, str):
             users.append((u.lstrip("@"), None))
         elif isinstance(u, dict) and u.get("user"):

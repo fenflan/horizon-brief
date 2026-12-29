@@ -263,6 +263,32 @@ class TestFetchRetry(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(errors, [])
 
+    def test_rss_scalar_or_dict_shorthand_is_one_feed(self):
+        # Regression: `rss: https://…` (scalar, not a list) iterated
+        # the string and fetched one request per character; a single
+        # mapping iterated its keys. Both are one-feed shorthand.
+        from horizon_brief.fetch import fetch_rss
+        for feeds in ("https://f.example/feed",
+                      {"name": "F", "url": "https://f.example/feed"}):
+            calls = []
+            items, errors = fetch_rss(
+                feeds, hours=24 * 365,
+                _get_fn=lambda url: calls.append(url) or RSS,
+                _sleep=lambda s: None)
+            self.assertEqual(calls, ["https://f.example/feed"])
+            self.assertEqual(len(items), 1)
+            self.assertEqual(errors, [])
+
+    def test_rss_non_list_container_is_error_not_crash(self):
+        # Regression: `rss: 123` raised TypeError and zeroed the
+        # briefing instead of degrading to an error record.
+        from horizon_brief.fetch import fetch_rss
+        items, errors = fetch_rss(
+            123, hours=24, _get_fn=lambda url: RSS,
+            _sleep=lambda s: None)
+        self.assertEqual(items, [])
+        self.assertEqual(len(errors), 1)
+
 
 class TestApplyScoresDefensive(unittest.TestCase):
     ITEMS = [{"title": "A", "url": "u1", "source": "S", "summary": "sa"}]
@@ -311,6 +337,27 @@ class TestFxTwitter(unittest.TestCase):
         self.assertEqual(items[0]["category"], "labs")
         self.assertEqual(len(errors), 1)  # bad account skipped, not fatal
         self.assertEqual(calls.count("https://fxtwitter.com/baduser/feed.xml"), 2)
+
+    def test_scalar_or_dict_user_shorthand_is_one_account(self):
+        # Regression: `users: karpathy` (scalar, not a list) iterated
+        # the string and fetched single-letter accounts k/a/r/…;
+        # `users: 123` crashed with TypeError.
+        from horizon_brief.fetch import fetch_x_fxtwitter
+        for users in ("karpathy", {"user": "karpathy"}):
+            calls = []
+            cfg = {"enabled": True, "delay_sec": 0, "users": users}
+            items, errors = fetch_x_fxtwitter(
+                cfg, hours=24 * 365,
+                _get_fn=lambda url: calls.append(url) or RSS,
+                _sleep=lambda s: None)
+            self.assertEqual(calls, ["https://fxtwitter.com/karpathy/feed.xml"])
+            self.assertEqual(len(items), 1)
+            self.assertEqual(errors, [])
+        items, errors = fetch_x_fxtwitter(
+            {"enabled": True, "delay_sec": 0, "users": 123}, hours=24,
+            _get_fn=lambda url: RSS, _sleep=lambda s: None)
+        self.assertEqual(items, [])
+        self.assertEqual(len(errors), 1)
 
 
 if __name__ == "__main__":
