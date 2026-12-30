@@ -89,6 +89,32 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg["sources"]["rss"][0]["url"], "https://a.example/feed")
         self.assertIs(cfg["sources"]["hackernews"]["enabled"], True)
 
+    def test_yaml_indentless_sequences(self):
+        # Regression: YAML allows a block sequence at the same indent
+        # as its parent key (PyYAML's default dump style). The subset
+        # parser required deeper indent, so `rss:` became None and
+        # the feeds plus every following key were silently dropped.
+        cfg = parse_yaml_subset(
+            "sources:\n  rss:\n  - name: A\n    url: https://a.example/feed\n"
+            "  - name: B\n    url: https://b.example/feed\n"
+            "  hackernews:\n    enabled: true\n    min_points: 100\n"
+            "hours: 12\n")
+        self.assertEqual([f["url"] for f in cfg["sources"]["rss"]],
+                         ["https://a.example/feed", "https://b.example/feed"])
+        self.assertIs(cfg["sources"]["hackernews"]["enabled"], True)
+        self.assertEqual(cfg["sources"]["hackernews"]["min_points"], 100)
+        self.assertEqual(cfg["hours"], 12)
+        # Top-level indentless list of scalars, keys after it survive.
+        cfg = parse_yaml_subset(
+            "users:\n- karpathy\n- OpenAI\ntop_n: 5\n")
+        self.assertEqual(cfg, {"users": ["karpathy", "OpenAI"], "top_n": 5})
+        # An empty-valued key must not swallow the next sibling item
+        # of an enclosing list (sequence indent below the key).
+        cfg = parse_yaml_subset(
+            "rss:\n  - name: A\n    category:\n  - name: B\n")
+        self.assertEqual(cfg["rss"][0], {"name": "A", "category": None})
+        self.assertEqual(cfg["rss"][1], {"name": "B"})
+
     def test_env_override(self):
         os.environ["HORIZON_BRIEF_MODEL"] = "test-model"
         try:

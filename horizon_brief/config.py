@@ -1,7 +1,8 @@
 """Config loading: YAML (small subset, stdlib-only) or JSON, plus env overrides.
 
 Supported YAML subset: nested mappings by indentation, lists of scalars,
-lists of mappings, quoted/plain scalars, ints/floats/bools/null, comments.
+lists of mappings (indented or indentless, as PyYAML emits), quoted/plain
+scalars, ints/floats/bools/null, comments.
 That covers realistic briefing configs without a PyYAML dependency; if
 PyYAML happens to be installed it is used instead.
 """
@@ -63,7 +64,14 @@ def parse_yaml_subset(text):
             pos += 1
             if rest:
                 mapping[key] = _scalar(rest)
-            elif pos < len(lines) and lines[pos][0] > indent:
+            elif pos < len(lines) and (lines[pos][0] > indent or
+                                       (lines[pos][0] == indent and
+                                        lines[pos][1].startswith("- "))):
+                # A block sequence may sit at the same indent as its
+                # parent key ("indentless" sequences -- PyYAML's
+                # default dump style). Requiring deeper indent made
+                # `rss:` parse as None and silently dropped the list
+                # and every key after it.
                 mapping[key] = parse_block(lines[pos][0])
             else:
                 mapping[key] = None
