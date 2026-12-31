@@ -129,6 +129,24 @@ class TestSummarizeRender(unittest.TestCase):
         self.assertEqual(parse_llm_json(text)[0]["score"], 9)
         self.assertEqual(parse_llm_json("no json"), [])
 
+    def test_parse_llm_json_brackets_in_surrounding_prose(self):
+        # Regression: the array was sliced from the first "[" to the
+        # *last* "]", so trailing prose containing a bracket (a
+        # citation like "[1]", a stray "]") made json.loads fail and
+        # silently discarded every score the model returned -- despite
+        # trailing prose being documented as tolerated. Bracketed
+        # prose before the array broke it the same way.
+        array = '[{"index":0,"score":9,"summary":"s [draft]"}]'
+        for text in (array + " Note [1]",
+                     array + "]",
+                     "[draft] Here you go: " + array,
+                     "Scores [1, 2] follow: " + array):
+            self.assertEqual(parse_llm_json(text),
+                             [{"index": 0, "score": 9,
+                               "summary": "s [draft]"}], text)
+        self.assertEqual(parse_llm_json("[]"), [])
+        self.assertEqual(parse_llm_json("[not json]"), [])
+
     def test_apply_scores_fallback_and_sort(self):
         items = [{"title": "A", "url": "u1", "source": "S", "summary": "sa"},
                  {"title": "B", "url": "u2", "source": "S", "summary": "sb"}]

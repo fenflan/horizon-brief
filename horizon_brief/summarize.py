@@ -28,14 +28,27 @@ def build_prompt(items, language="en"):
 
 def parse_llm_json(text):
     text = re.sub(r"```(?:json)?", "", text or "")
-    start, end = text.find("["), text.rfind("]")
-    if start < 0 or end <= start:
-        return []
-    try:
-        data = json.loads(text[start:end + 1])
-    except json.JSONDecodeError:
-        return []
-    return data if isinstance(data, list) else []
+    # Decode from each "[" instead of slicing first-"[" to last-"]":
+    # bracketed prose around the array ("[draft] …", "… Note [1]", a
+    # stray trailing "]") otherwise corrupts the slice, json.loads
+    # fails, and every score is silently discarded. raw_decode stops
+    # at the array's real end, so brackets inside summary strings and
+    # in trailing prose are both harmless. Prefer the first list of
+    # objects (the scores); a bare list in prose ("[1, 2]") must not
+    # shadow it, but is kept as a fallback so "[]" still parses.
+    decoder = json.JSONDecoder()
+    fallback = None
+    for match in re.finditer(r"\[", text):
+        try:
+            data, _ = decoder.raw_decode(text[match.start():])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, list):
+            if any(isinstance(entry, dict) for entry in data):
+                return data
+            if fallback is None:
+                fallback = data
+    return fallback if fallback is not None else []
 
 
 def _coerce_index(value):
