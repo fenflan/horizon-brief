@@ -2,11 +2,14 @@
 
 Feed titles, summaries, and source names are untrusted plain text, not
 Markdown: a title like ``x](https://evil.example)`` must not become a
-link, and a newline in a summary must not forge a heading. Everything
-interpolated below is therefore flattened to one line and escaped;
+link, a newline in a summary must not forge a heading, and raw HTML
+like ``<script>`` / ``<img onerror=...>`` must not survive into the
+rendered page. Everything interpolated below is therefore flattened
+to one line and escaped (Markdown specials and HTML metacharacters);
 URLs get the characters that would break a ``(...)`` destination
 percent-encoded (ordinary URLs pass through unchanged).
 """
+import html
 import re
 from datetime import date
 
@@ -18,8 +21,16 @@ _URL_ENCODE = {" ": "%20", "(": "%28", ")": "%29", "<": "%3C", ">": "%3E",
 
 
 def _plain(text):
-    """Untrusted text as one line of literal (non-Markdown) text."""
-    return _MD_SPECIALS.sub(r"\\\1", " ".join(str(text or "").split()))
+    """Untrusted text as one line of literal text.
+
+    HTML metacharacters are entity-escaped so feed content cannot
+    inject markup (``<script>``, ``<img onerror>``, autolinks) when
+    the Markdown is rendered to HTML; escaping ``&`` first (via
+    ``html.escape``) also keeps a literal ``&lt;`` in a feed from
+    being decoded back into ``<`` by the renderer.
+    """
+    flat = " ".join(str(text or "").split())
+    return _MD_SPECIALS.sub(r"\\\1", html.escape(flat, quote=False))
 
 
 def _url(url):

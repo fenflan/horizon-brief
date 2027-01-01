@@ -186,6 +186,33 @@ class TestRenderEscaping(unittest.TestCase):
         # The real link survives, with destination-breaking chars encoded.
         self.assertIn("](https://e.com/a%20b_%281%29)", md)
 
+    def test_untrusted_feed_text_cannot_inject_raw_html(self):
+        # Regression: Markdown specials were escaped but HTML
+        # metacharacters were not, so a feed title/summary carrying
+        # <script> or <img onerror=...> passed through verbatim and
+        # executed / rendered as markup once the briefing Markdown
+        # was converted to HTML.
+        items = [{"title": "x <script>alert(1)</script> "
+                           "<img src=x onerror=alert(2)>",
+                  "url": "https://e.com/1",
+                  "source": "RSS <b>bold</b>", "score": 9.0,
+                  "brief": "brief <script>alert(3)</script> &lt;tag&gt;"}]
+        md = render_markdown(
+            items,
+            {"source_counts": {"<i>HN</i>": 1},
+             "errors": ["<script>alert(4)</script>"]},
+            title="Daily <script>alert(5)</script>")
+        self.assertNotIn("<script>", md)
+        self.assertNotIn("<img", md)
+        self.assertNotIn("<b>bold</b>", md)
+        self.assertNotIn("<i>HN</i>", md)
+        # The text itself survives, entity-escaped.
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", md)
+        self.assertIn("&lt;img src=x onerror=alert(2)&gt;", md)
+        # A literal entity in the feed must not decode back to "<".
+        self.assertIn("&amp;lt;tag&amp;gt;", md)
+        self.assertNotIn("&lt;tag&gt;", md)
+
     def test_ordinary_title_and_url_unchanged(self):
         items = [{"title": "Plain title", "url": "https://e.com/post?id=1&x=2",
                   "source": "HN", "score": 8.0, "brief": "A summary."}]
