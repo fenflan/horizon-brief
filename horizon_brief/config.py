@@ -30,10 +30,45 @@ def _scalar(text):
         return text
 
 
+def _strip_comment(raw):
+    # A " #" starts a comment only outside quotes: split(" #")
+    # truncated quoted values like model: "gpt #1" to '"gpt'.
+    # A quote opens a quoted scalar only where a scalar can start
+    # (line start, or after ":", "-", ",", "[", "{"), so an
+    # apostrophe in a plain scalar (note: don't # comment) does
+    # not swallow the comment. Inside double quotes \" is escaped;
+    # inside single quotes '' is an escaped quote.
+    quote = None
+    prev = ""  # last non-space char seen outside quotes
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote == '"':
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+        elif quote == "'":
+            if ch == "'" and raw[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            if ch == "'":
+                quote = None
+        elif ch in "\"'" and prev in ("", ":", "-", ",", "[", "{"):
+            quote = ch
+        elif ch == "#" and i > 0 and raw[i - 1] in " \t":
+            return raw[:i]
+        if not quote and ch not in " \t":
+            prev = ch
+        i += 1
+    return raw
+
+
 def parse_yaml_subset(text):
     lines = []
     for raw in text.splitlines():
-        stripped = raw.split(" #", 1)[0].rstrip()
+        stripped = _strip_comment(raw).rstrip()
         if not stripped.strip() or stripped.strip().startswith("#"):
             continue
         indent = len(stripped) - len(stripped.lstrip(" "))

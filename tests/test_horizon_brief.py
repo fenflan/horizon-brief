@@ -115,6 +115,26 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg["rss"][0], {"name": "A", "category": None})
         self.assertEqual(cfg["rss"][1], {"name": "B"})
 
+    def test_yaml_hash_inside_quotes_is_not_a_comment(self):
+        # Regression: comments were stripped with split(" #") before
+        # any quote handling, so a quoted value containing " #"
+        # was silently truncated: model: "gpt #1" parsed as '"gpt'.
+        cfg = parse_yaml_subset(
+            'model: "gpt #1"  # trailing comment\n'
+            "key: 'a # b' # comment\n"
+            "plain: value # comment\n"
+            "note: don't # comment\n"
+            'escaped: "a \\" # b" # comment\n'
+            "doubled: 'it''s # x' # comment\n"
+            "users:\n  - \"a # b\"\n  - plain # comment\n")
+        self.assertEqual(cfg["model"], "gpt #1")
+        self.assertEqual(cfg["key"], "a # b")
+        self.assertEqual(cfg["plain"], "value")
+        self.assertEqual(cfg["note"], "don't")
+        self.assertEqual(cfg["escaped"], 'a \\" # b')
+        self.assertEqual(cfg["doubled"], "it''s # x")
+        self.assertEqual(cfg["users"], ["a # b", "plain"])
+
     def test_env_override(self):
         os.environ["HORIZON_BRIEF_MODEL"] = "test-model"
         try:
